@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 import RecipeFeed from '@/components/recipe/RecipeFeed'
 import ChefAssistant from '@/components/ai/ChefAssistant'
 import SortBar from '@/components/layout/SortBar'
-import { createClient } from '@/lib/supabase-server'
+import { getFeedRecipes } from '@/lib/recipes'
 import type { Recipe, Category } from '@/types'
 
 interface HomePageProps {
@@ -38,31 +38,8 @@ export default async function HomePage({ searchParams }: HomePageProps) {
   const searchQuery = q?.trim() ?? ''
   const activeSort = sort || 'recientes'
 
-  const supabase = await createClient()
-
-  const sortConfig: Record<string, { column: string; ascending: boolean }> = {
-    recientes: { column: 'created_at', ascending: false },
-    likes: { column: 'likes_count', ascending: false },
-    vistas: { column: 'views_count', ascending: false },
-  }
-  const { column, ascending } = sortConfig[activeSort] ?? sortConfig.recientes
-
-  let query = supabase
-    .from('recipes')
-    .select('*, author:profiles(*)')
-    .order(column, { ascending })
-    .limit(30)
-
-  if (activeCategory !== 'Todo') {
-    query = query.eq('category', activeCategory)
-  }
-
-  if (searchQuery) {
-    query = query.ilike('title', `%${searchQuery}%`)
-  }
-
-  const { data } = await query
-  const feed: Recipe[] = (data as Recipe[] | null) ?? []
+  // Cacheado 60 s por combinación de filtros: no consulta Supabase en cada visita
+  const feed: Recipe[] = await getFeedRecipes(activeCategory, searchQuery, activeSort, 0).catch(() => [])
 
   let heading = 'Descubre recetas'
   let subheading = 'Inspírate con las mejores recetas de nuestra comunidad'

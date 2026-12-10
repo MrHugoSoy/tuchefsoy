@@ -2,7 +2,9 @@ import Image from 'next/image'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { createClient } from '@/lib/supabase-server'
+import { RECIPE_CARD_SELECT } from '@/lib/recipes'
 import RecipeCard from '@/components/recipe/RecipeCard'
+import { RecipeStatusProvider } from '@/context/RecipeStatusContext'
 import EditProfileButton from '@/components/profile/EditProfileButton'
 import FollowButton from '@/components/profile/FollowButton'
 import type { Recipe, Profile } from '@/types'
@@ -69,51 +71,48 @@ export default async function ProfilePage({
 
   const p = profile as Profile
 
-  const { data: { user } } = await supabase.auth.getUser()
+  // Consultas independientes en paralelo en lugar de una tras otra
+  const [{ data: { user } }, { data: recipesData }, { count: followersCount }, { count: followingCount }] =
+    await Promise.all([
+      supabase.auth.getUser(),
+      supabase
+        .from('recipes')
+        .select(RECIPE_CARD_SELECT)
+        .eq('author_id', p.id)
+        .order('created_at', { ascending: false }),
+      supabase
+        .from('user_follows')
+        .select('id', { count: 'exact', head: true })
+        .eq('following_id', p.id),
+      supabase
+        .from('user_follows')
+        .select('id', { count: 'exact', head: true })
+        .eq('follower_id', p.id),
+    ])
+
   const isOwn = user?.id === p.id
+  const recipes: Recipe[] = (recipesData as unknown as Recipe[] | null) ?? []
 
-  // Get recipes
-  const { data: recipesData } = await supabase
-    .from('recipes')
-    .select('*, author:profiles(*)')
-    .eq('author_id', p.id)
-    .order('created_at', { ascending: false })
-
-  const recipes: Recipe[] = (recipesData as Recipe[] | null) ?? []
-
-  // Get favorites (only for own profile)
-  let favorites: Recipe[] = []
-  if (isOwn) {
-    const { data: favData } = await supabase
-      .from('recipe_favorites')
-      .select('recipe:recipes(*, author:profiles(*))')
-      .eq('user_id', p.id)
-      .order('created_at', { ascending: false })
-    favorites = ((favData?.map((f) => f.recipe) ?? []) as unknown as Recipe[])
-  }
-
-  // Followers & following counts
-  const { count: followersCount } = await supabase
-    .from('user_follows')
-    .select('id', { count: 'exact', head: true })
-    .eq('following_id', p.id)
-
-  const { count: followingCount } = await supabase
-    .from('user_follows')
-    .select('id', { count: 'exact', head: true })
-    .eq('follower_id', p.id)
-
-  // Check if current user follows this profile
-  let initialFollowing = false
-  if (user && !isOwn) {
-    const { data: followRow } = await supabase
-      .from('user_follows')
-      .select('id')
-      .eq('follower_id', user.id)
-      .eq('following_id', p.id)
-      .single()
-    initialFollowing = !!followRow
-  }
+  // Favoritos (solo en el perfil propio) y si el usuario actual sigue este perfil
+  const [favorites, initialFollowing] = await Promise.all([
+    isOwn
+      ? supabase
+          .from('recipe_favorites')
+          .select(`recipe:recipes(${RECIPE_CARD_SELECT})`)
+          .eq('user_id', p.id)
+          .order('created_at', { ascending: false })
+          .then(({ data }) => ((data?.map((f) => f.recipe) ?? []) as unknown as Recipe[]))
+      : Promise.resolve([] as Recipe[]),
+    user && !isOwn
+      ? supabase
+          .from('user_follows')
+          .select('id')
+          .eq('follower_id', user.id)
+          .eq('following_id', p.id)
+          .maybeSingle()
+          .then(({ data }) => !!data)
+      : Promise.resolve(false),
+  ])
 
   const totalLikes = recipes.reduce((sum, r) => sum + r.likes_count, 0)
   const totalRecipes = recipes.length
@@ -226,11 +225,13 @@ export default async function ProfilePage({
 
       {/* Content */}
       {displayList.length > 0 ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
-          {displayList.map((recipe) => (
-            <RecipeCard key={recipe.id} recipe={recipe} />
-          ))}
-        </div>
+        <RecipeStatusProvider recipeIds={displayList.map((r) => String(r.id))}>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
+            {displayList.map((recipe, index) => (
+              <RecipeCard key={recipe.id} recipe={recipe} priority={index < 4} />
+            ))}
+          </div>
+        </RecipeStatusProvider>
       ) : (
         <div className="flex flex-col items-center justify-center py-20 text-center">
           <div className="w-16 h-16 rounded-full bg-[#fff5ee] flex items-center justify-center mb-4">

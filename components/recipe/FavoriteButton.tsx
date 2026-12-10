@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react'
 import { createClient } from '@/lib/supabase'
 import { useAuth } from '@/context/AuthContext'
+import { useRecipeStatus } from '@/context/RecipeStatusContext'
 
 interface FavoriteButtonProps {
   recipeId: string
@@ -12,28 +13,40 @@ interface FavoriteButtonProps {
 export default function FavoriteButton({ recipeId, size = 'sm' }: FavoriteButtonProps) {
   const { user, openModal } = useAuth()
   const supabase = createClient()
-  const [saved, setSaved] = useState(false)
+  const status = useRecipeStatus()
+  const [savedLocal, setSaved] = useState<boolean | null>(null)
+  const [savedFetched, setSavedFetched] = useState(false)
+  // Lo que eligió el usuario manda; si no, lo que cargó el provider en grupo
+  const saved = savedLocal ?? (status ? status.isSaved(String(recipeId)) : savedFetched)
   const [loading, setLoading] = useState(false)
 
+  // Solo si el botón se usa fuera de un RecipeStatusProvider (p. ej. la página de receta)
   useEffect(() => {
-    if (!user) return
+    if (!user || status) return
     supabase
       .from('recipe_favorites')
       .select('id')
       .eq('recipe_id', recipeId)
       .eq('user_id', user.id)
-      .single()
+      .maybeSingle()
       .then(({ data }) => {
-        if (data) setSaved(true)
+        if (data) setSavedFetched(true)
       })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, recipeId])
+
+  // Al cerrar sesión se olvida el estado local
+  useEffect(() => {
+    if (!user) { setSaved(null); setSavedFetched(false) }
+  }, [user])
 
   async function handleToggle(e: React.MouseEvent) {
     e.preventDefault()
     e.stopPropagation()
     if (!user) { openModal('login'); return }
     if (loading) return
+    // Esperar a saber si ya estaba guardada, para no insertarla dos veces
+    if (status && savedLocal === null && !status.ready(String(recipeId))) return
     setLoading(true)
 
     const nextSaved = !saved

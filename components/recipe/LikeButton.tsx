@@ -1,26 +1,46 @@
 'use client'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { createClient } from '@/lib/supabase'
 import { useAuth } from '@/context/AuthContext'
 
 interface LikeButtonProps {
   recipeId: string
   initialLikes: number
-  initialLiked: boolean
   recipeTitle?: string
   recipeAuthorId?: string
 }
 
-export default function LikeButton({ recipeId, initialLikes, initialLiked, recipeTitle, recipeAuthorId }: LikeButtonProps) {
+export default function LikeButton({ recipeId, initialLikes, recipeTitle, recipeAuthorId }: LikeButtonProps) {
   const { user, openModal } = useAuth()
   const supabase = createClient()
-  const [liked, setLiked] = useState(initialLiked)
+  const [liked, setLiked] = useState(false)
   const [likes, setLikes] = useState(initialLikes)
   const [loading, setLoading] = useState(false)
+  const [checked, setChecked] = useState(false)
+
+  // La página de receta es estática y no conoce al usuario:
+  // el like propio se consulta aquí, en el navegador
+  useEffect(() => {
+    if (!user) { setLiked(false); setChecked(false); return }
+    let cancelled = false
+    supabase
+      .from('recipe_likes')
+      .select('id')
+      .eq('recipe_id', recipeId)
+      .eq('user_id', user.id)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (cancelled) return
+        setLiked(!!data)
+        setChecked(true)
+      })
+    return () => { cancelled = true }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user, recipeId])
 
   async function handleToggle() {
     if (!user) { openModal('login'); return }
-    if (loading) return
+    if (loading || !checked) return
     setLoading(true)
 
     const nextLiked = !liked

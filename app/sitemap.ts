@@ -1,8 +1,11 @@
-import { createClient } from '@/lib/supabase-server'
+import { publicClient } from '@/lib/recipes'
 import type { MetadataRoute } from 'next'
 
+// Se genera como máximo una vez por hora en lugar de en cada petición
+export const revalidate = 3600
+
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const supabase = await createClient()
+  const supabase = publicClient()
 
   // Get all recipes
   const { data: recipes } = await supabase

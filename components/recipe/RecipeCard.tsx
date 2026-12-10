@@ -5,7 +5,9 @@ import Image from 'next/image'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase'
+import { revalidateRecipes } from '@/lib/revalidate'
 import { useAuth } from '@/context/AuthContext'
+import { useRecipeStatus } from '@/context/RecipeStatusContext'
 import FavoriteButton from '@/components/recipe/FavoriteButton'
 import type { Recipe } from '@/types'
 
@@ -31,13 +33,19 @@ export default function RecipeCard({ recipe, priority = false }: RecipeCardProps
   const router = useRouter()
   const supabase = createClient()
 
-  const [liked, setLiked] = useState(false)
+  const status = useRecipeStatus()
+  const [likedLocal, setLiked] = useState<boolean | null>(null)
+  const [likedFetched, setLikedFetched] = useState(false)
+  // Lo que eligió el usuario manda; si no, lo que cargó el provider en grupo
+  const liked = likedLocal ?? (status ? status.isLiked(String(recipe.id)) : likedFetched)
   const [likes, setLikes] = useState(recipe.likes_count)
   const [loading, setLoading] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
-  const [imgLoaded, setImgLoaded] = useState(false)
+  // Las primeras tarjetas (priority) se muestran desde el HTML, sin esperar a que
+  // cargue el JavaScript: es la imagen que Google mide como LCP
+  const [imgLoaded, setImgLoaded] = useState(priority)
   const menuRef = useRef<HTMLDivElement>(null)
 
   const isOwner = user?.id === recipe.author_id
@@ -57,23 +65,31 @@ export default function RecipeCard({ recipe, priority = false }: RecipeCardProps
     return () => document.removeEventListener('mousedown', onClickOutside)
   }, [menuOpen])
 
+  // Solo si la tarjeta se usa fuera de un RecipeStatusProvider
   useEffect(() => {
-    if (!user) return
+    if (!user || status) return
     supabase
       .from('recipe_likes')
       .select('id')
       .eq('recipe_id', recipe.id)
       .eq('user_id', user.id)
-      .single()
-      .then(({ data }) => { if (data) setLiked(true) })
+      .maybeSingle()
+      .then(({ data }) => { if (data) setLikedFetched(true) })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, recipe.id])
+
+  // Al cerrar sesión se olvida el like local
+  useEffect(() => {
+    if (!user) { setLiked(null); setLikedFetched(false) }
+  }, [user])
 
   async function handleLike(e: React.MouseEvent) {
     e.preventDefault()
     e.stopPropagation()
     if (!user) { openModal('login'); return }
     if (loading) return
+    // Esperar a saber si ya tenía like, para no insertarlo dos veces
+    if (status && likedLocal === null && !status.ready(String(recipe.id))) return
     setLoading(true)
     const nextLiked = !liked
     setLiked(nextLiked)
@@ -117,6 +133,7 @@ export default function RecipeCard({ recipe, priority = false }: RecipeCardProps
     await supabase.from('recipe_comments').delete().eq('recipe_id', recipe.id)
     await supabase.from('recipe_favorites').delete().eq('recipe_id', recipe.id)
     await supabase.from('recipes').delete().eq('id', recipe.id)
+    await revalidateRecipes()
     setDeleting(false)
     setMenuOpen(false)
     router.refresh()

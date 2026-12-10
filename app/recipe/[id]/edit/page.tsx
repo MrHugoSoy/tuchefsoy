@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from 'react'
 import { useRouter, useParams } from 'next/navigation'
 import Image from 'next/image'
 import { createClient } from '@/lib/supabase'
+import { revalidateRecipes } from '@/lib/revalidate'
 import { useAuth } from '@/context/AuthContext'
 import type { Category, Difficulty, Ingredient, Recipe } from '@/types'
 
@@ -176,6 +177,7 @@ export default function EditRecipePage() {
         .eq('id', recipeId)
 
       if (updateError) throw updateError
+      await revalidateRecipes()
       router.push(`/recipe/${recipeId}`)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Error al guardar los cambios')

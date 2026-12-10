@@ -4,6 +4,7 @@ import { useState, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import Image from 'next/image'
 import { createClient } from '@/lib/supabase'
+import { revalidateRecipes } from '@/lib/revalidate'
 import { useAuth } from '@/context/AuthContext'
 import type { Category, Difficulty, Ingredient } from '@/types'
 
@@ -163,6 +164,7 @@ export default function CreatePage() {
         .single()
 
       if (insertError) throw insertError
+      await revalidateRecipes()
       router.push(`/receta/${recipe.slug}`)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Error al guardar la receta')

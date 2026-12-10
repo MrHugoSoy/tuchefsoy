@@ -1,6 +1,7 @@
 'use client'
 
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
+import { RecipeStatusProvider } from '@/context/RecipeStatusContext'
 import RecipeCard from '@/components/recipe/RecipeCard'
 import RecipeCardSkeleton from '@/components/recipe/RecipeCardSkeleton'
 import InFeedAd from '@/components/ads/InFeedAd'
@@ -54,8 +55,10 @@ export default function RecipeFeed({ initialRecipes, category, q, sort }: Recipe
     return () => observer.disconnect()
   }, [loadMore])
 
+  const recipeIds = useMemo(() => recipes.map((r) => String(r.id)), [recipes])
+
   return (
-    <>
+    <RecipeStatusProvider recipeIds={recipeIds}>
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
         {recipes.flatMap((recipe, index) => {
           const card = <RecipeCard key={recipe.id} recipe={recipe} priority={index < 4} />
@@ -76,6 +79,6 @@ export default function RecipeFeed({ initialRecipes, category, q, sort }: Recipe
           Ya viste todas las recetas ✓
         </p>
       )}
-    </>
+    </RecipeStatusProvider>
   )
 }

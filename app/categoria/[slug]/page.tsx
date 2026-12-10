@@ -1,7 +1,8 @@
 import { notFound } from 'next/navigation'
 import type { Metadata } from 'next'
 import RecipeCard from '@/components/recipe/RecipeCard'
-import { createClient } from '@/lib/supabase-server'
+import { RecipeStatusProvider } from '@/context/RecipeStatusContext'
+import { getCategoryRecipes } from '@/lib/recipes'
 import type { Recipe, Category } from '@/types'
 
 const slugToCategory: Record<string, Category> = {
@@ -18,6 +19,9 @@ const slugToCategory: Record<string, Category> = {
 interface PageProps {
   params: Promise<{ slug: string }>
 }
+
+// Página estática que se regenera como máximo cada 60 s
+export const revalidate = 60
 
 export function generateStaticParams() {
   return Object.keys(slugToCategory).map((slug) => ({ slug }))
@@ -54,16 +58,7 @@ export default async function CategoryPage({ params }: PageProps) {
 
   if (!category) notFound()
 
-  const supabase = await createClient()
-
-  const { data } = await supabase
-    .from('recipes')
-    .select('*, author:profiles(*)')
-    .eq('category', category)
-    .order('likes_count', { ascending: false })
-    .limit(60)
-
-  const recipes: Recipe[] = (data as Recipe[] | null) ?? []
+  const recipes: Recipe[] = await getCategoryRecipes(category).catch(() => [])
 
   return (
     <div className="max-w-[1400px] mx-auto px-4 py-6 sm:py-8">
@@ -83,13 +78,15 @@ export default async function CategoryPage({ params }: PageProps) {
           </p>
         </div>
       ) : (
-        <div className="columns-1 sm:columns-2 lg:columns-3 xl:columns-4 gap-5 space-y-5">
-          {recipes.map((recipe) => (
-            <div key={recipe.id} className="break-inside-avoid">
-              <RecipeCard recipe={recipe} />
-            </div>
-          ))}
-        </div>
+        <RecipeStatusProvider recipeIds={recipes.map((r) => String(r.id))}>
+          <div className="columns-1 sm:columns-2 lg:columns-3 xl:columns-4 gap-5 space-y-5">
+            {recipes.map((recipe, index) => (
+              <div key={recipe.id} className="break-inside-avoid">
+                <RecipeCard recipe={recipe} priority={index < 4} />
+              </div>
+            ))}
+          </div>
+        </RecipeStatusProvider>
       )}
     </div>
   )

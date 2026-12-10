@@ -4,6 +4,7 @@ import { useState, useRef } from 'react'
 import Image from 'next/image'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase'
+import { revalidateRecipes } from '@/lib/revalidate'
 import { useAuth } from '@/context/AuthContext'
 import type { Profile } from '@/types'
 
@@ -85,6 +86,8 @@ export default function EditProfileButton({ profile }: EditProfileButtonProps) {
         .eq('id', user.id)
 
       if (updateError) throw updateError
+      // El nombre y la foto del autor salen en las tarjetas cacheadas
+      await revalidateRecipes()
 
       setOpen(false)
 

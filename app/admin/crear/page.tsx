@@ -3,6 +3,7 @@
 import { useState, useRef } from 'react'
 import Image from 'next/image'
 import { createClient } from '@/lib/supabase'
+import { revalidateRecipes } from '@/lib/revalidate'
 import { useAuth } from '@/context/AuthContext'
 import type { Category, Difficulty, Ingredient } from '@/types'
 
@@ -165,6 +166,7 @@ export default function AdminCreatePage() {
       }
     }
 
+    await revalidateRecipes()
     setBulkResults(results)
     setBulkSubmitting(false)
     setBulkParsed([])
@@ -213,6 +215,7 @@ export default function AdminCreatePage() {
         tags: tagList, likes_count: 0, author_id: user.id,
       }).select('id').single()
       if (insertError) throw insertError
+      await revalidateRecipes()
       setSuccess(`✅ Receta publicada — ID: ${recipe.id}`)
       setRawText(''); setParsed(false); setTitle(''); setDescription('')
       setIngredients([]); setSteps([]); setTags('')
